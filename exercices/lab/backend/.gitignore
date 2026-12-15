@@ -1,0 +1,8 @@
+dist/*
+node_modules/*
+*.log
+.idea/*
+*.backup
+test/test.sqlite
+test/test.sqlite3
+test/*.db

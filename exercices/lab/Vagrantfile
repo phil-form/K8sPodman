@@ -1,0 +1,76 @@
+# -*- mode: ruby -*-
+# Laboratoire des stagiaires — formation Kubernetes & Podman
+#
+# Trois VM Debian 13 « nues », reliées par un réseau privé VirtualBox (host-only) :
+#   - cp1   : 192.168.56.121  (futur plan de contrôle Kubernetes + registre cp1:5000)
+#   - node1 : 192.168.56.122  (futur nœud de travail)
+#   - node2 : 192.168.56.123  (futur nœud de travail)
+# Rien n'est installé : Podman, le registre et Kubernetes (k3s) sont à installer
+# vous-même, en suivant README.md et les chapitres du cours.
+#
+# Prérequis : VirtualBox 7 et Vagrant 2.4 (Windows, macOS Intel ou Linux).
+#
+# Utilisation (depuis ce dossier, dans PowerShell ou un terminal) :
+#   vagrant up              # crée les 3 VM (~5 min la première fois : téléchargement de la box)
+#   vagrant up cp1          # une seule VM suffit pour la partie Podman (chapitres 2 à 4)
+#   vagrant ssh cp1         # se connecter (utilisateur vagrant, sudo sans mot de passe)
+#   vagrant halt            # éteindre ; vagrant destroy -f pour tout supprimer
+#
+# Mémoire : 3 Go (cp1) + 2 Go + 2 Go. Sur une machine à 8 Go, réduire avec la variable
+# LABO_MEMOIRE (en Mo, pour chaque VM) : $env:LABO_MEMOIRE=1536 ; vagrant up   (PowerShell)
+
+NOEUDS = {
+  "cp1"   => { ip: "192.168.56.121", memoire: 3072 },
+  "node1" => { ip: "192.168.56.122", memoire: 2048 },
+  "node2" => { ip: "192.168.56.123", memoire: 2048 },
+}
+
+# Résolution des noms entre VM (/etc/hosts). Debian associe aussi le nom d'hôte à 127.0.1.1 :
+# on retire cette ligne, sinon Kubernetes pourrait prendre 127.0.1.1 pour l'adresse du nœud.
+HOTES = NOEUDS.map { |nom, c| "#{c[:ip]} #{nom}" }.join("\n")
+PREPARATION = <<~SHELL
+  set -e
+  hostnamectl set-hostname "$1"
+  sed -i '/127.0.1.1/d; /# labo-stagiaire/d' /etc/hosts
+  printf '%s\\n' "#{HOTES}" | sed 's/$/  # labo-stagiaire/' >> /etc/hosts
+  # Énoncés des exercices : copie de travail dans ~/exercices (créée une seule fois,
+  # vos fichiers ne sont jamais écrasés par un nouveau « vagrant provision »)
+  if [ ! -d /home/vagrant/exercices ]; then
+    cp -r /tmp/exercices /home/vagrant/exercices
+    chown -R vagrant:vagrant /home/vagrant/exercices
+  fi
+  echo "$1 prêt : $(hostname -I)"
+SHELL
+
+# Ce que l'on copie dans les VM : les dossiers d'exercices (NN_Chapitre), l'index, le backend
+ICI = File.expand_path(__dir__)
+ENONCES = Dir.glob(File.join(ICI, "..", "[0-9][0-9]_*")).sort +
+          [File.join(ICI, "..", "README.md"), File.join(ICI, "backend")]
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "bento/debian-13"
+  config.vm.box_check_update = false
+  # Pas de dossier partagé : les énoncés sont copiés dans la VM (fonctionne sous Windows sans rsync)
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  NOEUDS.each do |nom, c|
+    config.vm.define nom, primary: (nom == "cp1") do |noeud|
+      noeud.vm.network "private_network", ip: c[:ip]     # réseau host-only VirtualBox 192.168.56.0/24
+
+      noeud.vm.provider "virtualbox" do |vb|
+        vb.name   = "k8s-stagiaire-#{nom}"
+        vb.memory = ENV.fetch("LABO_MEMOIRE", c[:memoire]).to_i
+        vb.cpus   = 2
+        vb.linked_clone = true
+      end
+
+      # Énoncés (sans les corrigés) : dossiers des chapitres, README et sources du backend.
+      # Copiés un par un (pas « .. » entier : lab/.vagrant contient les clés des VM).
+      noeud.vm.provision "shell", inline: "rm -rf /tmp/exercices; mkdir -p /tmp/exercices"
+      ENONCES.each do |chemin|
+        noeud.vm.provision "file", source: chemin, destination: "/tmp/exercices/#{File.basename(chemin)}"
+      end
+      noeud.vm.provision "shell", inline: PREPARATION, args: [nom]
+    end
+  end
+end

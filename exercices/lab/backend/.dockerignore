@@ -1,0 +1,7 @@
+node_modules/
+test/
+*.log
+.git/
+Dockerfile
+.dockerignore
+README.md
