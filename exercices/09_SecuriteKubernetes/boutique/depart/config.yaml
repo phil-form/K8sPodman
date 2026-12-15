@@ -1,0 +1,23 @@
+# Saisons 4 et 5 (chapitres 7 et 8), inchangée
+# Configuration NON sensible de la boutique (le mot de passe est dans le Secret db-creds)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: boutique-config
+  labels:
+    app: boutique
+data:
+  DB_HOST: db              # nom du Service headless de la base
+  BACKEND_HOST: api        # nom du Service de l'API
+  BACKEND_PORT: "3000"
+---
+# Annonce publiée par le marketing, servie par le frontend sur /annonce/
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: annonce
+  labels:
+    app: boutique
+data:
+  index.html: |
+    <p>Livraison offerte dès 50 € d'achat.</p>

@@ -1,0 +1,87 @@
+# Saisons 4 et 5 (chapitres 7 et 8), inchangée
+# Base de données : StatefulSet à 1 réplique, un volume persistant par pod
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels:
+    app: boutique
+    tier: db
+spec:
+  clusterIP: None          # headless : db → IP du pod, db-0.db → ce pod précis
+  selector:
+    app: boutique
+    tier: db
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  labels:
+    app: boutique
+    tier: db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels:
+      app: boutique
+      tier: db
+  template:
+    metadata:
+      labels:
+        app: boutique
+        tier: db
+    spec:
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17-alpine
+          env:
+            # Les clés du Secret ne portent pas les noms attendus par l'image : secretKeyRef
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef: { name: db-creds, key: DB_USER }
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef: { name: db-creds, key: DB_NAME }
+            - name: POSTGRES_PASSWORD_FILE                  # le mot de passe : en FICHIER
+              value: /run/secrets/db/DB_PASSWORD
+          ports:
+            - containerPort: 5432
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: creds
+              mountPath: /run/secrets/db
+              readOnly: true
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: creds
+          secret:
+            secretName: db-creds
+            defaultMode: 0400
+            items:
+              - key: DB_PASSWORD
+                path: DB_PASSWORD
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app: boutique
+          tier: db
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 1Gi

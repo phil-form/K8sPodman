@@ -1,0 +1,68 @@
+# Saison 5 (chapitre 8), sans le HPA ni la sauvegarde
+# API Node.js : sondes, ressources, mise à jour sans perte de capacité
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  labels:
+    app: boutique
+    tier: api
+spec:
+  replicas: 2                    # saison 5 : géré par le HPA, non repris ici
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0          # jamais moins de pods prêts que voulu
+  selector:
+    matchLabels:
+      app: boutique
+      tier: api
+  template:
+    metadata:
+      labels:
+        app: boutique
+        tier: api
+    spec:
+      containers:
+        - name: backend
+          image: cp1:5000/backend:1.0
+          envFrom:
+            - configMapRef:
+                name: boutique-config
+            - secretRef:
+                name: db-creds
+          ports:
+            - containerPort: 3000
+          startupProbe:                # ts-node compile au démarrage : laisser jusqu'à 60 s
+            tcpSocket: { port: 3000 }
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:              # prête = répond, base comprise (GET /items lit la base)
+            httpGet: { path: /items, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:               # vivante = le port répond (ne dépend PAS de la base)
+            tcpSocket: { port: 3000 }
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:                   # avant SIGTERM : laisser le temps au pod de sortir des endpoints
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }   # mesuré : ~215 Mi (kubectl top)
+            limits:   { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels:
+    app: boutique
+    tier: api
+spec:
+  selector:
+    app: boutique
+    tier: api
+  ports:
+    - port: 3000
+      targetPort: 3000

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Boutique</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>🛒 Boutique</h1>
+    <p id="info">…</p>
+  </header>
+
+  <main>
+    <!-- Compte : inscription et connexion -->
+    <section id="compte">
+      <h2>Compte</h2>
+      <form id="form-compte">
+        <input name="username" placeholder="Utilisateur" required>
+        <input name="userpassword" type="password" placeholder="Mot de passe" required>
+        <button type="submit" data-action="login">Se connecter</button>
+        <button type="submit" data-action="register">Créer le compte</button>
+      </form>
+      <p id="etat-compte">Non connecté.</p>
+    </section>
+
+    <!-- Catalogue : liste des articles, ajout au panier -->
+    <section id="catalogue">
+      <h2>Articles</h2>
+      <ul id="articles"></ul>
+      <form id="form-article" hidden>
+        <input name="name" placeholder="Nom" required>
+        <input name="price" type="number" min="0" placeholder="Prix" required>
+        <input name="description" placeholder="Description">
+        <button type="submit">Ajouter l'article</button>
+      </form>
+    </section>
+
+    <!-- Panier de l'utilisateur connecté -->
+    <section id="panier" hidden>
+      <h2>Panier</h2>
+      <ul id="lignes"></ul>
+    </section>
+
+    <p id="message"></p>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+body { font-family: system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+header { border-bottom: 2px solid #2b6cb0; margin-bottom: 1rem; }
+#info { color: #666; font-size: .85rem; }
+section { margin-bottom: 1.5rem; }
+li { margin: .3rem 0; }
+li button { margin-left: .5rem; }
+input { margin: .2rem; padding: .3rem; }
+#message { color: #c53030; }

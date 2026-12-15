@@ -1,0 +1,68 @@
+# Frontend nginx : sondes, ressources ; publié par l'Ingress (Service ClusterIP)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: boutique
+    tier: web
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: boutique
+      tier: web
+  template:
+    metadata:
+      labels:
+        app: boutique
+        tier: web
+    spec:
+      containers:
+        - name: nginx
+          image: cp1:5000/boutique-web:1.0
+          env:
+            - name: BACKEND_HOST
+              valueFrom:
+                configMapKeyRef: { name: boutique-config, key: BACKEND_HOST }
+            - name: BACKEND_PORT
+              valueFrom:
+                configMapKeyRef: { name: boutique-config, key: BACKEND_PORT }
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits:   { memory: 64Mi }
+          volumeMounts:
+            - name: annonce
+              mountPath: /usr/share/nginx/html/annonce
+              readOnly: true
+      volumes:
+        - name: annonce
+          configMap:
+            name: annonce
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    app: boutique
+    tier: web
+spec:
+  selector:
+    app: boutique
+    tier: web
+  ports:
+    - port: 8080
+      targetPort: 8080

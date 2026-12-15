@@ -66,7 +66,9 @@ Vagrant.configure("2") do |config|
 
       # Énoncés (sans les corrigés) : dossiers des chapitres, README et sources du backend.
       # Copiés un par un (pas « .. » entier : lab/.vagrant contient les clés des VM).
-      noeud.vm.provision "shell", inline: "rm -rf /tmp/exercices; mkdir -p /tmp/exercices"
+      # Le provisionneur « file » copie en tant qu'utilisateur vagrant (pas root) :
+      # le dossier cible doit donc lui appartenir.
+      noeud.vm.provision "shell", inline: "rm -rf /tmp/exercices; install -d -o vagrant -g vagrant /tmp/exercices"
       ENONCES.each do |chemin|
         noeud.vm.provision "file", source: chemin, destination: "/tmp/exercices/#{File.basename(chemin)}"
       end
