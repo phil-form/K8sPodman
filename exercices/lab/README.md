@@ -173,6 +173,8 @@ podman push cp1:5000/backend:1.0
 
 ### Étape C — Kubernetes avec k3s (avant l'exercice du chapitre 5) : ⬜ à faire
 
+> 💡 Toutes les commandes, dans l'ordre, sur une seule page : [mise-en-place-k8s.md](mise-en-place-k8s.md).
+
 1. Sur les **trois** VM, **avant** d'installer k3s, déclarez à containerd le miroir de Docker Hub et le registre `cp1:5000` en HTTP : fichier `/etc/rancher/k3s/registries.yaml`.
 2. Sur **`cp1`**, installez k3s en mode **server**, avec un jeton de votre choix.
 3. Sur **`node1`** et **`node2`**, installez k3s en mode **agent**, qui rejoint `https://192.168.56.121:6443` avec le même jeton.
