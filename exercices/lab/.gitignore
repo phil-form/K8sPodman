@@ -1,0 +1,7 @@
+# État local de Vagrant (identifiants des VM, clés SSH) : propre à chaque machine
+.vagrant/
+
+# Journaux et fichiers d'éditeur
+*.log
+.idea/
+.vscode/
