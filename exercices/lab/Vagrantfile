@@ -1,17 +1,18 @@
 # -*- mode: ruby -*-
 # Laboratoire des stagiaires — formation Kubernetes & Podman
 #
-# Trois VM Debian 13 « nues », reliées par un réseau privé VirtualBox (host-only) :
-#   - cp1   : 192.168.56.121  (futur plan de contrôle Kubernetes + registre cp1:5000)
+# Trois VM Debian 13 reliées par un réseau privé VirtualBox (host-only) :
+#   - cp1   : 192.168.56.121  (futur plan de contrôle Kubernetes, registre cp1:5000, serveur NFS)
 #   - node1 : 192.168.56.122  (futur nœud de travail)
 #   - node2 : 192.168.56.123  (futur nœud de travail)
-# Rien n'est installé : Podman, le registre et Kubernetes (k3s) sont à installer
-# vous-même, en suivant README.md et les chapitres du cours.
+# Déjà installé par « vagrant up » : Podman et ses outils, la configuration des registres,
+# le registre cp1:5000 avec l'image cp1:5000/backend:1.0, NFS, Helm et Kompose.
+# PAS installé : Kubernetes (k3s). C'est à vous de créer le cluster (README.md, étape C).
 #
 # Prérequis : VirtualBox 7 et Vagrant 2.4 (Windows, macOS Intel ou Linux).
 #
 # Utilisation (depuis ce dossier, dans PowerShell ou un terminal) :
-#   vagrant up              # crée les 3 VM (~5 min la première fois : téléchargement de la box)
+#   vagrant up              # crée les 3 VM (~15 min la première fois : box, paquets, image backend)
 #   vagrant up cp1          # une seule VM suffit pour la partie Podman (chapitres 2 à 4)
 #   vagrant ssh cp1         # se connecter (utilisateur vagrant, sudo sans mot de passe)
 #   vagrant halt            # éteindre ; vagrant destroy -f pour tout supprimer
@@ -31,6 +32,9 @@ HOTES = NOEUDS.map { |nom, c| "#{c[:ip]} #{nom}" }.join("\n")
 PREPARATION = <<~SHELL
   set -e
   hostnamectl set-hostname "$1"
+  # Horloge synchronisée (désactivée dans la box) : sans elle, après une mise en veille de
+  # l'ordinateur, apt refuse les dépôts (« signature créée après la date… ») et les nœuds divergent
+  timedatectl set-ntp true
   sed -i '/127.0.1.1/d; /# labo-stagiaire/d' /etc/hosts
   printf '%s\\n' "#{HOTES}" | sed 's/$/  # labo-stagiaire/' >> /etc/hosts
   # Énoncés des exercices : copie de travail dans ~/exercices (créée une seule fois,
@@ -39,7 +43,71 @@ PREPARATION = <<~SHELL
     cp -r /tmp/exercices /home/vagrant/exercices
     chown -R vagrant:vagrant /home/vagrant/exercices
   fi
-  echo "$1 prêt : $(hostname -I)"
+SHELL
+
+# Environnement du cours, SANS le cluster Kubernetes (relançable : vagrant provision).
+# Détail et explication de chaque commande : README.md, étapes A, B, D et E.
+INSTALLATION = <<~'SHELL'
+  set -e
+  NOM="$1"
+  export DEBIAN_FRONTEND=noninteractive
+  echo "=== [$NOM] Paquets : Podman et ses outils (chapitre 2), client NFS (chapitres 3 et 7)"
+  apt-get update -qq
+  apt-get install -y -qq podman podman-compose buildah skopeo passt uidmap crun \
+    curl jq tree git bash-completion nfs-common >/dev/null
+  grep -q '^vagrant:' /etc/subuid || usermod --add-subuids 100000-165535 --add-subgids 100000-165535 vagrant
+  loginctl enable-linger vagrant          # services rootless sans session ouverte (chapitre 4)
+
+  echo "=== [$NOM] Registres : noms courts, miroir de Docker Hub, cp1:5000 en HTTP (chapitre 3)"
+  mkdir -p /etc/containers/registries.conf.d
+  cat > /etc/containers/registries.conf.d/50-formation.conf <<'EOF'
+  unqualified-search-registries = ["docker.io"]
+
+  [[registry]]
+  prefix   = "docker.io"
+  location = "docker.io"
+  [[registry.mirror]]
+  location = "mirror.gcr.io"
+
+  [[registry]]
+  location = "cp1:5000"
+  insecure = true
+  EOF
+
+  if [ "$NOM" = "cp1" ]; then
+    echo "=== [cp1] Serveur NFS /srv/nfs (chapitres 3 et 7)"
+    apt-get install -y -qq nfs-kernel-server >/dev/null
+    install -d -m 0777 /srv/nfs/podman /srv/nfs/k8s
+    mkdir -p /etc/exports.d
+    echo "/srv/nfs  192.168.56.0/24(rw,sync,no_subtree_check)" > /etc/exports.d/formation.exports
+    systemctl enable --now nfs-server >/dev/null 2>&1
+    exportfs -ra
+
+    echo "=== [cp1] Registre d'images cp1:5000 (rootful, relancé au démarrage)"
+    podman container exists registry || podman run -d --name registry -p 5000:5000 --restart=always \
+      -v registry-data:/var/lib/registry docker.io/library/registry:3 >/dev/null
+    podman start registry >/dev/null
+    systemctl enable podman-restart.service >/dev/null 2>&1
+
+    echo "=== [cp1] Image cp1:5000/backend:1.0 (construite une seule fois, quelques minutes)"
+    if ! curl -sf http://cp1:5000/v2/backend/tags/list | grep -q '"1.0"'; then
+      podman build -q --format docker -t cp1:5000/backend:1.0 /home/vagrant/exercices/backend >/dev/null
+      podman push -q cp1:5000/backend:1.0
+      podman rmi -f cp1:5000/backend:1.0 >/dev/null     # l'image est dans le registre : place libérée
+    fi
+
+    echo "=== [cp1] Helm et Kompose (chapitre 11)"
+    if ! command -v helm >/dev/null; then
+      curl -fsSL https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz | tar xz -C /tmp linux-amd64/helm
+      install -m 755 /tmp/linux-amd64/helm /usr/local/bin/helm && rm -rf /tmp/linux-amd64
+    fi
+    command -v kompose >/dev/null || { curl -fsSL -o /usr/local/bin/kompose \
+      https://github.com/kubernetes/kompose/releases/download/v1.39.0/kompose-linux-amd64
+      chmod 755 /usr/local/bin/kompose; }
+  fi
+
+  echo "=== [$NOM] prêt : $(hostname -I)"
+  echo "    $(podman --version) ; registre : $(curl -s http://cp1:5000/v2/_catalog || echo 'cp1 pas encore démarré')"
 SHELL
 
 # Ce que l'on copie dans les VM : les dossiers d'exercices (NN_Chapitre), l'index, le backend
@@ -73,6 +141,7 @@ Vagrant.configure("2") do |config|
         noeud.vm.provision "file", source: chemin, destination: "/tmp/exercices/#{File.basename(chemin)}"
       end
       noeud.vm.provision "shell", inline: PREPARATION, args: [nom]
+      noeud.vm.provision "shell", inline: INSTALLATION, args: [nom]
     end
   end
 end

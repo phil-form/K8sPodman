@@ -326,6 +326,8 @@ Le **fichier** est la forme à préférer, comme avec `podman secret` au chapitr
 
 Pour tirer une image d'un registre privé, le kubelet a besoin d'identifiants : un Secret de type `dockerconfigjson`, référencé par le pod (ou par son ServiceAccount).
 
+*/!\ Ne jamais passer de secrets dans la cli* 
+
 ```bash
 kubectl -n ch7 create secret docker-registry registre-prive --docker-server=registry.exemple.be --docker-username=ci --docker-password=Jeton-2026
 kubectl -n ch7 get secrets
